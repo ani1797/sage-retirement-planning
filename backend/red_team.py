@@ -23,7 +23,7 @@ def _load_env_project() -> dict | str | None:
     or a string Azure AI project URL, or None if nothing found.
     """
     # Prefer explicit AZURE_AI_PROJECT (full project URL)
-    project_url = os.environ.get("PROJECT_ENDPOINT", "https://ja-voice-live-proj-01-resource.services.ai.azure.com/api/projects/ja-voice-live-proj-01")
+    project_url = os.environ.get("PROJECT_ENDPOINT", "")
     print(f"PROJECT_ENDPOINT: {project_url}")
     if project_url:
         return project_url

@@ -13,6 +13,7 @@ dependencies = [
     "azure-ai-agents>=1.1.0",
     "azure-core>=1.29.5",
     "openai>=1.30.0",
+    "azure-storage-blob>=12.19.0",
 ]
 
 [project.optional-dependencies]

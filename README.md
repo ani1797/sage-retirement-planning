@@ -332,3 +332,40 @@ Contributions are welcome! Please feel free to submit a Pull Request.
 <p align="center">
   <strong>Built with ❤️ using Azure AI Foundry, Azure AI Search, Microsoft Fabric & Work IQ</strong>
 </p>
+
+## Run on the platform
+
+Sage runs on the shared MCAP platform as two Container Apps (consumption, scale to zero) in `rg-sage-run`:
+
+| Resource | Purpose |
+|---|---|
+| `ca-sage-web` (0.25 vCPU / 0.5 Gi) | Next.js frontend, port 3847 |
+| `ca-sage-api` (0.5 vCPU / 1 Gi, max 2 replicas) | FastAPI backend, port 8172; CORS limited to the frontend origin |
+| `id-sage-run` | User-assigned identity: AcrPull (shared registry), Storage Blob Data Contributor (own storage), Foundry User on the `sage` project and Cognitive Services User on the hub account |
+| `stsage...` | Storage (Standard_LRS, Entra only, blob soft delete 7 days), container `sage-user-data`: conversations, saved scenarios, shares, and advisor/admin data (`advisor-data/` prefix; the JSON files in `backend/data` only seed it) |
+| budget | $40 a month on the resource group, alerts at 80% actual and 100% forecast |
+
+The agent (`sage-retirement-agent`, Foundry Agent Service) lives in the hub project
+`https://aif-hub-eastus2-35a54.services.ai.azure.com/api/projects/sage` and uses the hub deployment `gpt-5.4-mini`.
+Foundry IQ (`SAGE_KB_MCP_URL`), Fabric IQ (`FABRIC_*`) and Work IQ (`WORKIQ_MODE=mock`) are off.
+Estimated cost: about $8 a month (idle is close to zero; model tokens are pay per use).
+
+Deploy (needs `az login`, Docker is not needed; images are built in the shared registry):
+
+```bash
+export AZ_SUBSCRIPTION=<subscription id>            # optional; never switches the active subscription
+export PLATFORM_ACR=<registry name> PLATFORM_ACR_RESOURCE_GROUP=<its resource group>
+export PLATFORM_CONTAINER_APP_ENV_ID=<Container Apps environment resource id>
+scripts/deploy.sh
+```
+
+`deploy.sh` reads the environment's default domain to compute the backend URL, bakes it into the frontend image
+(`NEXT_PUBLIC_API_URL`), builds both images with `az acr build`, and deploys `infra/main.bicep` as a deployment stack.
+It is idempotent and generates no secrets. `scripts/destroy.sh` deletes the stack **including the storage account and all
+saved user data**; the resource group stays with the platform.
+
+**Security note: the app has no login.** Both apps use external ingress, so anyone with the URL can use the chat and spend
+model tokens. The backend is capped at 2 replicas; add authentication before sharing the URL widely.
+
+`.platform/request.yaml` is the request for the platform repo (copy to `apps/sage.yaml`). Resources carry the tag
+`SecurityControl=Ignore`, otherwise the tenant remediation turns off public network access on the storage account.

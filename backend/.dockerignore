@@ -1,0 +1,11 @@
+.venv
+__pycache__
+*.pyc
+.pytest_cache
+.env*
+tests
+sample
+scripts
+data/user_data
+data/mcp_query_*.json
+*.md
