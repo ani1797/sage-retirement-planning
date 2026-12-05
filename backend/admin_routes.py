@@ -187,15 +187,6 @@ def _probe_mcp_endpoint(url: str, api_key: str, timeout_seconds: float) -> dict:
 
 # ─── Admin Profile Endpoints ─────────────────────────────────────────────────
 
-@router.get("/{admin_id}", response_model=AdminProfile)
-async def get_admin(admin_id: str):
-    """Get admin profile by ID."""
-    admin = await advisor_storage.get_admin(admin_id)
-    if not admin:
-        raise HTTPException(status_code=404, detail="Admin not found")
-    return admin
-
-
 @router.get("/dashboard/metrics", response_model=AdminDashboardMetrics)
 async def get_admin_dashboard():
     """Get system-wide metrics for admin dashboard."""
@@ -353,31 +344,6 @@ async def get_pending_compliance():
     return await advisor_storage.get_compliance_queue(status="pending")
 
 
-@router.get("/compliance/{item_id}", response_model=ComplianceReviewItem)
-async def get_compliance_item(item_id: str):
-    """Get a specific compliance review item."""
-    item = await advisor_storage.get_compliance_item(item_id)
-    if not item:
-        raise HTTPException(status_code=404, detail="Compliance item not found")
-    return item
-
-
-@router.put("/compliance/{item_id}/review", response_model=ComplianceReviewItem)
-async def review_compliance_item(item_id: str, review: ComplianceReviewRequest, reviewer_id: str = Query(...)):
-    """Review a compliance item (approve/reject)."""
-    item = await advisor_storage.get_compliance_item(item_id)
-    if not item:
-        raise HTTPException(status_code=404, detail="Compliance item not found")
-    
-    item.status = review.status
-    item.review_notes = review.review_notes
-    item.reviewer_id = reviewer_id
-    item.reviewed_at = datetime.utcnow().isoformat()
-    
-    await advisor_storage.save_compliance_item(item)
-    return item
-
-
 @router.get("/compliance/stats")
 async def get_compliance_stats():
     """Get compliance review statistics."""
@@ -412,6 +378,31 @@ async def get_compliance_stats():
 
 
 # ─── Regulatory Rules Endpoints ──────────────────────────────────────────────
+
+@router.get("/compliance/{item_id}", response_model=ComplianceReviewItem)
+async def get_compliance_item(item_id: str):
+    """Get a specific compliance review item."""
+    item = await advisor_storage.get_compliance_item(item_id)
+    if not item:
+        raise HTTPException(status_code=404, detail="Compliance item not found")
+    return item
+
+
+@router.put("/compliance/{item_id}/review", response_model=ComplianceReviewItem)
+async def review_compliance_item(item_id: str, review: ComplianceReviewRequest, reviewer_id: str = Query(...)):
+    """Review a compliance item (approve/reject)."""
+    item = await advisor_storage.get_compliance_item(item_id)
+    if not item:
+        raise HTTPException(status_code=404, detail="Compliance item not found")
+    
+    item.status = review.status
+    item.review_notes = review.review_notes
+    item.reviewer_id = reviewer_id
+    item.reviewed_at = datetime.utcnow().isoformat()
+    
+    await advisor_storage.save_compliance_item(item)
+    return item
+
 
 @router.get("/regulatory", response_model=List[RegulatoryRule])
 async def get_regulatory_rules(
@@ -528,3 +519,14 @@ async def assign_advisor_to_client(client_id: str, assignment: UserAssignAdvisor
     await advisor_storage.update_client(client)
     
     return {"message": f"Client {client.name} assigned to advisor {advisor.name}"}
+
+
+# Keep this catch-all last: it matches any single path segment, so declared earlier it swallowed /admin/products,
+# /admin/regulatory and /admin/users.
+@router.get("/{admin_id}", response_model=AdminProfile)
+async def get_admin(admin_id: str):
+    """Get admin profile by ID."""
+    admin = await advisor_storage.get_admin(admin_id)
+    if not admin:
+        raise HTTPException(status_code=404, detail="Admin not found")
+    return admin
