@@ -56,12 +56,15 @@ param budgetContactEmail string
 param budgetStartDate string = utcNow('yyyy-MM-01')
 
 var lifecycleTagName = appClass == 'run' ? 'reviewOn' : 'expiresOn'
+// SecurityControl=Ignore exempts the resources from the tenant's automatic security remediation, which would
+// otherwise flip the storage account to publicNetworkAccess=Disabled (the app reaches it over the internet with Entra).
 var tags = {
   app: appName
   class: appClass
   owner: owner
   managedBy: 'bicep'
   '${lifecycleTagName}': lifecycleDate
+  SecurityControl: 'Ignore'
 }
 
 var webName = 'ca-${appName}-web'

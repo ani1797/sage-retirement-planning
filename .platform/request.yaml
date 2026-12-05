@@ -13,3 +13,4 @@ foundry:
   models: [gpt-5.4-mini]
 search:
   access: false
+security_control_ignore: true

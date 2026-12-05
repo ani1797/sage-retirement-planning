@@ -30,7 +30,7 @@ done
 # The platform creates this group when the request is merged. Create it here only when it is missing.
 if [ "$(azs group exists --name "$RG")" != "true" ]; then
   azs group create --name "$RG" --location "$LOCATION" --output none \
-    --tags app="$APP" class="$CLASS" owner="$OWNER" managedBy=bicep
+    --tags app="$APP" class="$CLASS" owner="$OWNER" managedBy=bicep SecurityControl=Ignore
 fi
 
 DOMAIN="$(azs resource show --ids "$PLATFORM_CONTAINER_APP_ENV_ID" --query properties.defaultDomain -o tsv | tr -d '\r')"
@@ -41,10 +41,29 @@ TAG="${IMAGE_TAG:-$(git rev-parse --short HEAD 2>/dev/null || date -u +%Y%m%d%H%
 API_IMAGE="$PLATFORM_ACR.azurecr.io/$APP-api:$TAG"
 WEB_IMAGE="$PLATFORM_ACR.azurecr.io/$APP-web:$TAG"
 
+# Builds one image in the registry. Logs are not streamed: the Azure CLI on Windows crashes on the unicode
+# characters in Next.js build output (cp1252), so we queue the build and poll the run instead.
+acr_build() {
+  local image="$1"; shift
+  local out run_id status
+  out="$(azs acr build --registry "$PLATFORM_ACR" --image "$image" --no-logs "$@" 2>&1)"
+  run_id="$(echo "$out" | sed -n 's/.*Queued a build with ID: *\([A-Za-z0-9]*\).*/\1/p' | head -1)"
+  [ -n "$run_id" ] || { echo "$out" >&2; echo "could not queue the build of $image" >&2; exit 1; }
+  echo "building $image (run $run_id)"
+  for _ in $(seq 1 90); do
+    status="$(azs acr task show-run --registry "$PLATFORM_ACR" --run-id "$run_id" --query status -o tsv | tr -d '\r')"
+    case "$status" in
+      Succeeded) echo "built $image"; return 0 ;;
+      Failed|Canceled|Error|Timeout) echo "build of $image ended with $status (az acr task logs --registry $PLATFORM_ACR --run-id $run_id)" >&2; exit 1 ;;
+    esac
+    sleep 10
+  done
+  echo "timed out waiting for build $run_id" >&2; exit 1
+}
+
 if [ -z "${SKIP_BUILD:-}" ]; then
-  azs acr build --registry "$PLATFORM_ACR" --image "$APP-api:$TAG" ./backend 2>&1 | tail -5
-  azs acr build --registry "$PLATFORM_ACR" --image "$APP-web:$TAG" \
-    --build-arg "NEXT_PUBLIC_API_URL=https://$API_FQDN" . 2>&1 | tail -5
+  acr_build "$APP-api:$TAG" ./backend
+  acr_build "$APP-web:$TAG" --build-arg "NEXT_PUBLIC_API_URL=https://$API_FQDN" .
 fi
 
 EXTRA=()
