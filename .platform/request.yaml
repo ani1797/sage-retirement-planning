@@ -1,0 +1,15 @@
+# Request for the platform repo. Copy this file to apps/sage.yaml there and open a pull request.
+# Keep these top-level lines as plain `key: value`; scripts/deploy.sh reads them.
+app: sage
+class: run
+tenant: mcap
+owner: aniaggarwal@MngEnvMCAP358470.onmicrosoft.com
+location: eastus2
+repo: ani1797/sage-retirement-planning
+review_on: 2027-03-01
+foundry:
+  enabled: true
+  region: eastus2
+  models: [gpt-5.4-mini]
+search:
+  access: false

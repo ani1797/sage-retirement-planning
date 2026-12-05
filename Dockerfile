@@ -1,27 +1,25 @@
-# Frontend Dockerfile
-FROM node:18-alpine
-
+# Frontend (Next.js standalone build)
+FROM node:22-alpine AS deps
 WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
 
-# Copy package files
-COPY package*.json ./
-COPY pnpm-lock.yaml* ./
-
-# Install dependencies
-RUN npm install -g pnpm && pnpm install
-
-# Copy source code
+FROM node:22-alpine AS build
+WORKDIR /app
+COPY --from=deps /app/node_modules ./node_modules
 COPY . .
-
-# Accept build-time env vars (Next.js inlines NEXT_PUBLIC_* at build time)
+# Next.js inlines NEXT_PUBLIC_* at build time: pass the backend URL with --build-arg.
 ARG NEXT_PUBLIC_API_URL
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
+ENV NEXT_TELEMETRY_DISABLED=1
+RUN npm run build
 
-# Build the application
-RUN pnpm build
-
-# Expose port
+FROM node:22-alpine
+WORKDIR /app
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3847 HOSTNAME=0.0.0.0
+COPY --from=build --chown=node:node /app/.next/standalone ./
+COPY --from=build --chown=node:node /app/.next/static ./.next/static
+COPY --from=build --chown=node:node /app/public ./public
+USER node
 EXPOSE 3847
-
-# Start the application (port is set in package.json start script)
-CMD ["pnpm", "start"]
+CMD ["node", "server.js"]

@@ -1,0 +1,17 @@
+.git
+.github
+.azure
+node_modules
+.next
+out
+backend
+infra
+scripts
+docs
+tests
+.env*
+*.md
+*.log
+setup.sh
+setup.bat
+docker-compose.yml

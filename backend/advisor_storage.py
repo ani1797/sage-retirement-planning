@@ -4,6 +4,7 @@ Extends the existing LocalStorage pattern for new entity types.
 """
 
 import json
+import os
 from datetime import datetime
 from pathlib import Path
 from typing import List, Optional, Dict, Any
@@ -31,28 +32,61 @@ class AdvisorStorage:
             data_dir = Path(__file__).parent / "data"
         self.data_dir = Path(data_dir)
         self.data_dir.mkdir(parents=True, exist_ok=True)
-    
+        # With STORAGE_BACKEND=azure the mutable JSON files live in blob storage (prefix
+        # "advisor-data/" in the same container as user data). The files in data_dir are
+        # only the seed: used when a blob does not exist yet. Container filesystems are
+        # ephemeral, so local writes would be lost on every restart.
+        self._container = None
+        if os.environ.get("STORAGE_BACKEND", "local").lower() == "azure":
+            self._account_url = os.environ.get("AZURE_STORAGE_ACCOUNT_URL")
+            self._use_blob = bool(self._account_url)
+        else:
+            self._use_blob = False
+
+    def _blob_container(self):
+        if self._container is None:
+            from azure.identity import DefaultAzureCredential
+            from azure.storage.blob import BlobServiceClient
+            client = BlobServiceClient(account_url=self._account_url, credential=DefaultAzureCredential())
+            self._container = client.get_container_client("sage-user-data")
+        return self._container
+
+    @staticmethod
+    def _unwrap(data):
+        # Handle both array and object formats
+        if isinstance(data, list):
+            return data
+        return data.get("items", [])
+
     def _load_json(self, filename: str) -> List[Dict]:
-        """Load JSON array from file."""
+        """Load JSON array (blob first when enabled, then the seed file)."""
+        if self._use_blob:
+            try:
+                raw = self._blob_container().get_blob_client(f"advisor-data/{filename}").download_blob().readall()
+                return self._unwrap(json.loads(raw))
+            except Exception as e:
+                # Missing blob is the normal first-run case; fall through to the seed file.
+                if "BlobNotFound" not in type(e).__name__ and "ResourceNotFound" not in type(e).__name__:
+                    print(f"advisor storage: blob read failed for {filename}: {e}")
         file_path = self.data_dir / filename
         if not file_path.exists():
             return []
         try:
             with open(file_path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-                # Handle both array and object formats
-                if isinstance(data, list):
-                    return data
-                return data.get("items", [])
+                return self._unwrap(json.load(f))
         except (json.JSONDecodeError, IOError):
             return []
-    
+
     def _save_json(self, filename: str, data: List[Dict]) -> None:
-        """Save JSON array to file."""
+        """Save JSON array (to blob when enabled, else to the local file)."""
+        payload = json.dumps(data, indent=2, ensure_ascii=False)
+        if self._use_blob:
+            self._blob_container().get_blob_client(f"advisor-data/{filename}").upload_blob(payload, overwrite=True)
+            return
         file_path = self.data_dir / filename
         with open(file_path, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2, ensure_ascii=False)
-    
+            f.write(payload)
+
     # ─── Advisors ────────────────────────────────────────────────────────────
     
     async def get_advisors(self) -> List[AdvisorProfile]:

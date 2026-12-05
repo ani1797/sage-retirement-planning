@@ -58,4 +58,8 @@ tmpclaude-*
 
 # Local AI tooling artifacts
 skills/
-.dockerignore
+
+# Azure deployment
+.azure/
+*.bicep.json
+*.env

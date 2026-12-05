@@ -109,7 +109,7 @@ load_dotenv()
 
 # Configuration
 project_endpoint = os.environ.get("PROJECT_ENDPOINT", "")
-model_deployment_name = os.environ.get("MODEL_DEPLOYMENT_NAME", "gpt-4")
+model_deployment_name = os.environ.get("MODEL_DEPLOYMENT_NAME", "gpt-5.4-mini")
 agent_name = "sage-retirement-agent"
 
 # Evaluation Configuration
@@ -131,10 +131,16 @@ elif demo_tenant_id:
     credential = AzureCliCredential(tenant_id=demo_tenant_id)
 else:
     credential = DefaultAzureCredential()
-agents_client = AgentsClient(
-  endpoint=project_endpoint,
-  credential=credential,
-)
+# An empty PROJECT_ENDPOINT means "no Foundry project configured": run without the agent
+# (chat endpoints answer 503, everything else works; the frontend has its own mock mode).
+if project_endpoint:
+  agents_client = AgentsClient(
+    endpoint=project_endpoint,
+    credential=credential,
+  )
+else:
+  print("PROJECT_ENDPOINT not set - agent features disabled")
+  agents_client = None
 
 # Load data from JSON files
 def load_user_profiles():
@@ -616,11 +622,13 @@ class StreamingRetirementEventHandler(AgentEventHandler):
 
 # Initialize components
 user_functions = {get_product_catalogue}
-thread_manager = ThreadManager(agents_client)
+thread_manager = ThreadManager(agents_client) if agents_client is not None else None
 
 # Agent setup
 def setup_agent():
   """Initialize or find the retirement planning agent"""
+  if agents_client is None:
+      return None, None
   try:
       functions = FunctionTool(user_functions)
       tools = functions.definitions
@@ -668,8 +676,8 @@ AGENT_AVAILABLE = agent is not None
 def setup_evaluators():
     """Setup AI evaluators for agent performance"""
     try:
-        if not EVALUATIONS_AVAILABLE:
-            print("Azure AI Evaluation not available - using mock evaluators")
+        if not EVALUATIONS_AVAILABLE or agents_client is None:
+            print("Azure AI Evaluation or agent client not available - using mock evaluators")
             return None, None, None
         
         # Model configuration for evaluators - requires environment variables
@@ -810,9 +818,11 @@ from admin_routes import router as admin_router
 app.include_router(advisor_router)
 app.include_router(admin_router)
 
+# CORS_ORIGINS is a comma-separated list of allowed frontend origins; unset keeps the old "*" behaviour.
+_cors_origins = [o.strip() for o in os.environ.get("CORS_ORIGINS", "").split(",") if o.strip()] or ["*"]
 app.add_middleware(
   CORSMiddleware,
-  allow_origins=["*"],
+  allow_origins=_cors_origins,
   allow_credentials=True,
   allow_methods=["*"],
   allow_headers=["*"],
